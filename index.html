@@ -1,1 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+content="width=device-width,initial-scale=1,
+maximum-scale=1,user-scalable=no,viewport-fit=cover">
+
+<title>DEADLOCK: After the Fall</title>
+
+<style>
+* {
+  box-sizing:border-box;
+  -webkit-user-select:none;
+  user-select:none;
+  touch-action:none;
+}
+
+body {
+  margin:0;
+  overflow:hidden;
+  background:#080c10;
+  font-family:Arial,sans-serif;
+  color:white;
+}
+
+canvas {
+  width:100%;
+  height:100%;
+  display:block;
+}
+
+#hud {
+  position:absolute;
+  top:max(14px,env(safe-area-inset-top));
+  left:max(15px,env(safe-area-inset-left));
+  font-size:14px;
+  text-shadow:0 2px 4px black;
+  pointer-events:none;
+}
+
+#message {
+  position:absolute;
+  top:35%;
+  width:100%;
+  text-align:center;
+  font-size:20px;
+  font-weight:bold;
+  text-shadow:0 2px 5px black;
+  pointer-events:none;
+}
+
+#joystick {
+  position:absolute;
+  bottom:max(35px,env(safe-area-inset-bottom));
+  left:max(25px,env(safe-area-inset-left));
+  width:120px;
+  height:120px;
+  border-radius:50%;
+  border:2px solid #ffffff77;
+  background:#ffffff18;
+}
+
+#stick {
+  position:absolute;
+  left:38px;
+  top:38px;
+  width:40px;
+  height:40px;
+  border-radius:50%;
+  background:#ffffff88;
+}
+
+#look {
+  position:absolute;
+  right:0;
+  top:0;
+  width:60%;
+  height:100%;
+}
+
+button {
+  position:absolute;
+  border:1px solid #ffffff55;
+  border-radius:14px;
+  background:#162c35cc;
+  color:white;
+  font-weight:bold;
+  padding:17px;
+  z-index:10;
+}
+
+#take {
+  right:max(25px,env(safe-area-inset-right));
+  bottom:110px;
+}
+
+#pulse {
+  right:max(115px,env(safe-area-inset-right));
+  bottom:35px;
+}
+
+#jump {
+  right:max(25px,env(safe-area-inset-right));
+  bottom:35px;
+}
+
+#restart {
+  top:max(15px,env(safe-area-inset-top));
+  right:max(15px,env(safe-area-inset-right));
+}
+
+#quality {
+  top:max(65px,env(safe-area-inset-top));
+  right:max(15px,env(safe-area-inset-right));
+}
+
+#center {
+  position:absolute;
+  top:50%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  color:#ffffffaa;
+  pointer-events:none;
+}
+</style>
+</head>
+
+<body>
+
+<div id="hud"></div>
+<div id="message">BLACKSITE-07<br>Find 3 supplies and extract</div>
+<div id="center">+</div>
+
+<div id="look"></div>
+
+<div id="joystick">
+  <div id="stick"></div>
+</div>
+
+<button id="take">TAKE</button>
+<button id="pulse">PULSE</button>
+<button id="jump">JUMP</button>
+<button id="restart">RESTART</button>
+<button id="quality">GRAPHICS</button>
+
+<canvas id="game"></canvas>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/playcanvas/2.24.4/playcanvas.min.js">\</script>
+
+<script>
+"use strict";
+
+const canvas=document.getElementById("game");
+const hud=document.getElementById("hud");
+const msg=document.getElementById("message");
+
+let app;
+
+try {
+  if(!canvas.getContext("webgl2")){
+    throw new Error("WebGL 2 unavailable");
+  }
+
+  app=new pc.Application(canvas,{
+    graphicsDeviceOptions:{
+      antialias:false,
+      alpha:false
+    }
+  });
+
+  app.start();
+
+} catch(error) {
+  msg.textContent="Unable to start 3D: "+error.message;
+  throw error;
+}
+
+let quality=0;
+const scales=[1,1.4,2];
+
+function resize(){
+  const s=scales[quality];
+  canvas.width=Math.max(1,Math.floor(innerWidth/s));
+  canvas.height=Math.max(1,Math.floor(innerHeight/s));
+  app.resizeCanvas(canvas.width,canvas.height);
+}
+
+window.addEventListener("resize",resize);
+resize();
+
+document.getElementById("quality").onclick=()=>{
+  quality=(quality+1)%3;
+  resize();
+};
+
+app.scene.ambientLight=new pc.Color(.34,.38,.42);
+
+const camera=new pc.Entity("Camera");
+camera.addComponent("camera",{
+  clearColor:new pc.Color(.12,.17,.21),
+  farClip:100
+});
+
+app.root.addChild(camera);
+
+const light=new pc.Entity("Sun");
+light.addComponent("light",{
+  type:"directional",
+  intensity:1.4
+});
+light.setEulerAngles(45,35,0);
+app.root.addChild(light);
+
+function box(name,x,y,z,w,h,d,color){
+  const e=new pc.Entity(name);
+  e.addComponent("render",{type:"box"});
+
+  const m=new pc.StandardMaterial();
+  m.diffuse=new pc.Color(...color);
+  m.update();
+
+  e.render.material=m;
+  e.setPosition(x,y,z);
+  e.setLocalScale(w,h,d);
+  app.root.addChild(e);
+  return e;
+}
+
+box("Ground",0,-.2,0,40,.4,40,[.24,.27,.27]);
+
+const obstacles=[];
+
+function wall(x,z,w,d,h=3){
+  box("Concrete",x,h/2,z,w,h,d,[.31,.35,.37]);
+  obstacles.push({x,z,w,d});
+}
+
+wall(0,-20,40,1);
+wall(0,20,40,1);
+wall(-20,0,1,40);
+wall(20,0,1,40);
+
+wall(-8,-8,1,14);
+wall(8,-8,1,14);
+wall(0,-15,15,1);
+
+wall(-4,2,6,1);
+wall(7,5,1,8);
+
+for(let i=0;i<8;i++){
+ const x=-12+(i%4)*8;
+ const z=7+Math.floor(i/4)*5;
+ box("Supply Crate",x,.6,z,2,1.2,2,
+ [.31,.29,.24]);
+ obstacles.push({x,z,w:2,d:2});
+}
+
+const pickups=[];
+
+for(const [x,z] of [[-13,-9],[13,-8],[0,12]]){
+ pickups.push({
+   x,z,
+   taken:false,
+   entity:box("Supply",x,.6,z,.8,1,.8,
+   [.95,.75,.12])
+ });
+}
+
+const extract=box("Extraction Beacon",
+ 14,.08,14,5,.15,5,[.08,.7,.3]);
+
+const drones=[];
+
+for(const [x,z] of [[-2,-8],[8,0],[-10,10]]){
+ drones.push({
+  x,z,
+  hp:3,
+  entity:box("Drone",x,.9,z,1,1,1,
+  [.8,.12,.1])
+ });
+}
+
+let player;
+let supplies;
+let health;
+let time;
+let finished;
+let extractTime;
+let yaw;
+let pitch;
+let moveX=0;
+let moveY=0;
+let jumpVelocity=0;
+let height=1.65;
+let hurtCooldown=0;
+
+function reset(){
+ player={x:0,z:16};
+ supplies=0;
+ health=100;
+ time=480;
+ finished=false;
+ extractTime=0;
+ yaw=0;
+ pitch=0;
+ jumpVelocity=0;
+ height=1.65;
+ hurtCooldown=0;
+
+ pickups.forEach(p=>{
+  p.taken=false;
+  p.entity.enabled=true;
+ });
+
+ drones.forEach(d=>{
+  d.hp=3;
+  d.entity.enabled=true;
+ });
+
+ msg.textContent="Collect 3 supplies, then extract";
+}
+
+reset();
+
+document.getElementById("restart").onclick=reset;
+
+const joy=document.getElementById("joystick");
+const stick=document.getElementById("stick");
+
+let joyId=null;
+let joyRect;
+
+joy.addEventListener("pointerdown",e=>{
+ joyId=e.pointerId;
+ joyRect=joy.getBoundingClientRect();
+ joy.setPointerCapture(e.pointerId);
+});
+
+joy.addEventListener("pointermove",e=>{
+ if(e.pointerId!==joyId)return;
+
+ const cx=joyRect.left+60;
+ const cy=joyRect.top+60;
+
+ moveX=Math.max(-1,Math.min(1,(e.clientX-cx)/45));
+ moveY=Math.max(-1,Math.min(1,(cy-e.clientY)/45));
+
+ stick.style.transform=
+ `translate(${moveX*35}px,${-moveY*35}px)`;
+});
+
+function stopMove(){
+ moveX=0;
+ moveY=0;
+ joyId=null;
+ stick.style.transform="";
+}
+
+joy.addEventListener("pointerup",stopMove);
+joy.addEventListener("pointercancel",stopMove);
+
+const look=document.getElementById("look");
+let lookId=null;
+let lastX=0,lastY=0;
+
+look.addEventListener("pointerdown",e=>{
+ lookId=e.pointerId;
+ lastX=e.clientX;
+ lastY=e.clientY;
+ look.setPointerCapture(e.pointerId);
+});
+
+look.addEventListener("pointermove",e=>{
+ if(e.pointerId!==lookId)return;
+
+ yaw-=(e.clientX-lastX)*.22;
+ pitch-=(e.clientY-lastY)*.18;
+ pitch=Math.max(-65,Math.min(65,pitch));
+
+ lastX=e.clientX;
+ lastY=e.clientY;
+});
+
+look.addEventListener("pointerup",()=>lookId=null);
+look.addEventListener("pointercancel",()=>lookId=null);
+
+function distance(x,z){
+ return Math.hypot(player.x-x,player.z-z);
+}
+
+function collides(x,z){
+ if(Math.abs(x)>18.7||Math.abs(z)>18.7)return true;
+
+ return obstacles.some(o=>
+  Math.abs(x-o.x)<o.w/2+.35 &&
+  Math.abs(z-o.z)<o.d/2+.35
+ );
+}
+
+document.getElementById("take").onclick=()=>{
+ if(finished)return;
+
+ for(const p of pickups){
+  if(!p.taken&&distance(p.x,p.z)<2.5){
+   p.taken=true;
+   p.entity.enabled=false;
+   supplies++;
+   msg.textContent="Supply collected!";
+   return;
+  }
+ }
+
+ msg.textContent="Move closer to a yellow supply";
+};
+
+document.getElementById("pulse").onclick=()=>{
+ if(finished)return;
+
+ let closest=null;
+ let best=8;
+
+ for(const d of drones){
+  if(d.hp<=0)continue;
+
+  const dx=d.x-player.x;
+  const dz=d.z-player.z;
+  const dist=Math.hypot(dx,dz);
+  const angle=Math.atan2(-dx,-dz)*180/Math.PI;
+  const diff=((angle-yaw+540)%360)-180;
+
+  if(dist<best&&Math.abs(diff)<22){
+   closest=d;
+   best=dist;
+  }
+ }
+
+ if(closest){
+  closest.hp--;
+
+  if(closest.hp<=0){
+   closest.entity.enabled=false;
+   msg.textContent="Security drone disabled";
+  }else{
+   msg.textContent="Pulse hit";
+  }
+ }
+};
+
+document.getElementById("jump").onclick=()=>{
+ if(height<=1.651)jumpVelocity=5;
+};
+
+app.on("update",dt=>{
+ dt=Math.min(dt,.05);
+ if(finished)return;
+
+ time-=dt;
+
+ if(time<=0||health<=0){
+  finished=true;
+  msg.textContent="MISSION FAILED — TAP RESTART";
+  return;
+ }
+
+ const a=yaw*Math.PI/180;
+
+ const dx=(moveX*Math.cos(a)-moveY*Math.sin(a))*4*dt;
+ const dz=(-moveX*Math.sin(a)-moveY*Math.cos(a))*4*dt;
+
+ if(!collides(player.x+dx,player.z))player.x+=dx;
+ if(!collides(player.x,player.z+dz))player.z+=dz;
+
+ height+=jumpVelocity*dt;
+ jumpVelocity-=12*dt;
+
+ if(height<1.65){
+  height=1.65;
+  jumpVelocity=0;
+ }
+
+ camera.setPosition(player.x,height,player.z);
+ camera.setEulerAngles(pitch,yaw,0);
+
+ hurtCooldown-=dt;
+
+ for(const d of drones){
+  if(d.hp<=0)continue;
+
+  const dist=Math.hypot(player.x-d.x,player.z-d.z);
+
+  if(dist<8&&dist>1.5){
+   const nx=(player.x-d.x)/dist;
+   const nz=(player.z-d.z)/dist;
+   const speed=dt*.65;
+
+   if(!collides(d.x+nx*speed,d.z+nz*speed)){
+    d.x+=nx*speed;
+    d.z+=nz*speed;
+   }
+
+   d.entity.setPosition(d.x,.9,d.z);
+  }
+
+  if(dist<2&&hurtCooldown<=0){
+   health-=10;
+   hurtCooldown=1.5;
+   msg.textContent="Security drone nearby!";
+  }
+ }
+
+ if(supplies>=3&&distance(14,14)<3){
+  extractTime+=dt;
+  msg.textContent=
+   "EXTRACTING "+Math.ceil(5-extractTime);
+
+  if(extractTime>=5){
+   finished=true;
+   msg.textContent="EXTRACTION SUCCESSFUL!";
+  }
+ }else{
+  extractTime=0;
+ }
+
+ hud.innerHTML=
+  "DEADLOCK: BLACKSITE-07<br>"+
+  "HEALTH: "+Math.max(0,health)+"<br>"+
+  "SUPPLIES: "+supplies+"/3<br>"+
+  "TIME: "+Math.ceil(time)+"s";
+});
+
+window.addEventListener("contextmenu",e=>e.preventDefault());
+
+document.addEventListener("visibilitychange",()=>{
+ if(document.hidden){
+  moveX=0;
+  moveY=0;
+ }
+});
+</script>
+
+</body>
+</html>
 
